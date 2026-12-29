@@ -1,5 +1,5 @@
 // Khalil Peguero's portfolio. Plain JS, no build step.
-// data/prs.js sets window.PRS (every merged Swarms PR). js/vendor/matter.min.js is the physics.
+// data/prs.js sets window.PRS (every public merged Swarms PR) and window.PRIVATE_COUNT. js/vendor/matter.min.js is the physics.
 (() => {
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
@@ -16,7 +16,10 @@ const PRS = window.PRS || [];
 const M = window.Matter;
 
 /* ── numbers that come from the data ───────────────── */
-const counts = { total: PRS.length, code: PRS.filter(p => p.kind === 'code').length, docs: PRS.filter(p => p.kind === 'docs').length };
+const priv = window.PRIVATE_COUNT || 0; // PRs in the private Swarms API repo: all code, counted but never listed
+const docs = PRS.filter(p => p.kind === 'docs').length;
+const counts = { total: PRS.length + priv, public: PRS.length, private: priv, code: PRS.length - docs + priv, docs };
+const docsLabel = p => p.api ? 'API docs' : 'docs'; // the two docs repos share PR numbers
 if (PRS.length) $$('[data-stat]').forEach(el => { el.textContent = counts[el.dataset.stat]; });
 
 /* ── sound (off until asked for) ───────────────────── */
@@ -44,7 +47,7 @@ function scriptFor(p) {
   const tag = `<span class="dim">[${esc(p.type)}][${esc(p.sym)}]</span>`;
   const edit = `<span class="dim">  edit · +${p.a} −${p.r}</span>`;
   if (p.kind === 'docs') return [
-    [cmd(`git switch -c docs/${slug(p.sym || p.desc)}`)], [edit], [`${cmd('gh pr create')} ${tag}`], [`<span class="drop">✓ merged docs #${p.n}</span>`, p]];
+    [cmd(`git switch -c docs/${slug(p.sym || p.desc)}`)], [edit], [`${cmd('gh pr create')} ${tag}`], [`<span class="drop">✓ merged ${docsLabel(p)} #${p.n}</span>`, p]];
   const first = esc((p.sym || 'tests').split(/[ ,.]/)[0]);
   const q = [[cmd(`git switch -c ${esc(p.type.toLowerCase())}/${slug(p.sym || p.desc)}`)]];
   if (p.type === 'FIX' || p.type === 'FEAT') q.push([`${cmd(`pytest -q -k ${first}`)}  <span class="bad">1 failed</span>`], [edit], [`${cmd(`pytest -q -k ${first}`)}  <span class="ok">1 passed</span>`]);
@@ -56,7 +59,7 @@ function scriptFor(p) {
 /* ── tooltip ───────────────────────────────────────── */
 const tip = $('#tip');
 function showTip(p, e) {
-  tip.innerHTML = `<span class="title">${p.kind === 'docs' ? 'docs ' : ''}#${p.n} · ${esc(p.desc)}</span>` +
+  tip.innerHTML = `<span class="title">${p.kind === 'docs' ? `${docsLabel(p)} ` : ''}#${p.n} · ${esc(p.desc)}</span>` +
     scriptFor(p).map(([h]) => `<div>${h}</div>`).join('') + '<div class="dim">replay · steps are illustrative</div>';
   tip.classList.add('show'); moveTip(e);
 }
@@ -66,7 +69,7 @@ function moveTip(e) {
 }
 const hideTip = () => tip.classList.remove('show');
 
-/* ── blocks: one per merged PR, in matter.js physics ── */
+/* ── blocks: one per public merged PR, in matter.js physics ── */
 const pin = $('#pin'), world = $('#world');
 const ordered = PRS.slice().reverse();                    // oldest first
 const pool = FLOW ? ordered.slice(-14) : ordered;        // phones get the newest 14
@@ -86,12 +89,12 @@ if (partial) { // say "the newest 14" so it doesn't read as a second total under
   const total = $('.readout .count b:last-child');
   total.previousSibling.textContent = ' of the newest ';
   total.textContent = pool.length;
-  total.nextSibling.textContent = ' merged PRs';
+  total.nextSibling.textContent = ' public PRs';
 }
 
-function sizeFor(p) {
+function sizeFor(p) { // API docs blocks start wider so their label stays on one line
   const s = FLOW ? .8 : 1;
-  return { w: Math.round(clamp(66 + Math.log2(1 + p.a + p.r) * 11, 74, 150) * s), h: Math.round(40 * s) };
+  return { w: Math.round(clamp(66 + Math.log2(1 + p.a + p.r) * 11, p.api ? (FLOW ? 150 : 122) : 74, 150) * s), h: Math.round(40 * s) };
 }
 function makeBlock(p, x, y, vy = 0, fresh = false) {
   if (!M || blocks.some(b => b.p === p)) return null;
@@ -99,9 +102,9 @@ function makeBlock(p, x, y, vy = 0, fresh = false) {
   const el = document.createElement('div');
   el.className = `blk t-${p.kind === 'docs' ? 'DOCS' : p.type}${fresh ? ' fresh' : ''}`;
   el.style.width = `${w}px`; el.style.height = `${h}px`;
-  el.innerHTML = `<span class="bn">#${p.n}</span><span class="bt">${p.kind === 'docs' ? 'docs' : esc(p.type.toLowerCase())}</span>`;
+  el.innerHTML = `<span class="bn">#${p.n}</span><span class="bt">${p.kind === 'docs' ? docsLabel(p) : esc(p.type.toLowerCase())}</span>`;
   el.setAttribute('role', 'link'); el.tabIndex = 0;
-  el.setAttribute('aria-label', `${p.kind === 'docs' ? 'Docs PR' : 'PR'} ${p.n}: ${p.desc}`);
+  el.setAttribute('aria-label', `${p.kind === 'docs' ? `${p.api ? 'API docs' : 'Docs'} PR` : 'PR'} ${p.n}: ${p.desc}`);
   world.appendChild(el);
   const body = M.Bodies.rectangle(x, y, w, h, { chamfer: { radius: 9 }, restitution: .28, friction: .5, frictionAir: .012, density: .0016 });
   M.Body.setAngle(body, (Math.random() - .5) * .6);
